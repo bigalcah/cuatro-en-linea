@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.env
+.env.*
+coverage.json
+.coverage
+.wf-junit.xml
+dist/
+build/
