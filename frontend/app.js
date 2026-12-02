@@ -1,9 +1,13 @@
+import { profile } from './runtime.js';
+import { workersTransport } from './cloud-transport.js';
+
 const $ = id => document.getElementById(id);
 const lobby = $('lobby');
 const board = $('board');
 const colors = { R: 'Rojo', A: 'Amarillo', '.': 'Vacía' };
 const classes = { R: 'red', A: 'yellow', '.': 'empty' };
 const sessionKey = 'cuatro-en-linea-token';
+const roomKey = 'cuatro-en-linea-room';
 let connection = null;
 let role = null;
 let state = null;
@@ -177,6 +181,7 @@ $('leave').addEventListener('click', async event => {
     return;
   }
   sessionStorage.removeItem(sessionKey);
+  sessionStorage.removeItem(roomKey);
   location.reload();
 });
 
@@ -187,7 +192,7 @@ reducedMotion.addEventListener('change', () => {
   }
 });
 
-async function send(message) {
+async function sendLocal(message) {
   try {
     const response = await fetch('/messages', {
       method: 'POST',
@@ -208,14 +213,13 @@ function setLobby(ready) {
   for (const button of lobby.querySelectorAll('button')) button.disabled = !ready;
 }
 
-const events = new EventSource('/events');
-events.addEventListener('message', event => {
-  const message = JSON.parse(event.data);
+function receive(message) {
   if (message.type === 'connection') {
     connection = message.connection;
+    $('retry').hidden = true;
     const token = sessionStorage.getItem(sessionKey);
     resuming = Boolean(token);
-    if (token) void send({ type: 'resume', token });
+    if (token) void send({ type: 'resume', token, room: sessionStorage.getItem(roomKey) });
     else {
       $('game').hidden = true;
       lobby.hidden = false;
@@ -226,7 +230,10 @@ events.addEventListener('message', event => {
   if (message.type === 'session') {
     resuming = false;
     role = message.role;
-    if (message.token) sessionStorage.setItem(sessionKey, message.token);
+    if (message.token) {
+      sessionStorage.setItem(sessionKey, message.token);
+      sessionStorage.setItem(roomKey, message.room);
+    }
     lobby.hidden = true;
     $('game').hidden = false;
   }
@@ -241,14 +248,16 @@ events.addEventListener('message', event => {
     if (resuming) {
       resuming = false;
       sessionStorage.removeItem(sessionKey);
+      sessionStorage.removeItem(roomKey);
       $('game').hidden = true;
       lobby.hidden = false;
       setLobby(true);
     }
     $('feedback').textContent = message.message;
   }
-});
-events.addEventListener('error', () => {
+}
+
+function disconnected(exhausted = false) {
   connection = null;
   needsSnapshot = true;
   pendingMove = null;
@@ -256,8 +265,22 @@ events.addEventListener('error', () => {
   cancelDrops();
   setLobby(false);
   render();
-  $('feedback').textContent = 'Reconectando…';
-});
+  $('retry').hidden = !exhausted;
+  $('feedback').textContent = profile === 'workers'
+    ? exhausted ? 'El servicio de partidas no está disponible.' : 'El servicio de partidas no responde. Reconectando…'
+    : 'Reconectando…';
+}
+
+const transport = profile === 'workers' ? workersTransport(receive, disconnected, () => state?.game) : null;
+const send = message => transport ? transport.send(message) : sendLocal(message);
+if (transport) {
+  $('retry').addEventListener('click', () => transport.retry());
+  void transport.start();
+} else {
+  const events = new EventSource('/events');
+  events.addEventListener('message', event => receive(JSON.parse(event.data)));
+  events.addEventListener('error', () => disconnected());
+}
 
 lobby.addEventListener('submit', event => {
   event.preventDefault();

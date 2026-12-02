@@ -75,9 +75,11 @@ export async function startChrome(t) {
     const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
     const send = (method, params) => command(method, params, sessionId);
     const requests = [];
+    const sockets = [];
     const dialogs = [];
     listeners.set(sessionId, (method, params) => {
       if (method === 'Network.requestWillBeSent') requests.push(params.request.url);
+      if (method === 'Network.webSocketCreated') sockets.push(params.url);
       if (method === 'Page.javascriptDialogOpening') {
         dialogs.push(params.message);
         void send('Page.handleJavaScriptDialog', { accept: false }).catch(failPending);
@@ -88,7 +90,7 @@ export async function startChrome(t) {
     if (beforeNavigate) await send('Page.addScriptToEvaluateOnNewDocument', { source: beforeNavigate });
     await send('Page.navigate', { url: origin });
     return {
-      requests, dialogs, send,
+      requests, sockets, dialogs, send,
       async evaluate(expression) {
         const { result, exceptionDetails } = await send('Runtime.evaluate', {
           expression, returnByValue: true, awaitPromise: true,

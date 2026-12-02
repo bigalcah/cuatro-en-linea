@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/cloud-transport.js', ['cloud-transport.js', 'text/javascript; charset=utf-8']],
 ] as const);
 
 async function readMessage(request: IncomingMessage): Promise<string | null> {
@@ -33,6 +34,10 @@ export function createApp(rooms = new Rooms()) {
       return;
     }
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    if (request.method === 'GET' && request.url === '/runtime.js') {
+      response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end("export const profile = 'local';");
+      return;
+    }
     if (request.method === 'GET' && request.url === '/events') {
       const id = randomBytes(24).toString('base64url');
       const send = (event: unknown) => {

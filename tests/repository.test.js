@@ -14,3 +14,10 @@ test('AC-024 the product checkout includes the accepted revision in its history'
   assert.ok(files.includes('README.md'));
   assert.ok(files.some(path => path.startsWith('tests/') && path.endsWith('.test.js')));
 });
+
+test('AC-025 excludes dependencies, secrets and local results from the publication tree', () => {
+  const cwd = fileURLToPath(new URL('../', import.meta.url));
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8' }).split('\0');
+  const excluded = /(?:^|\/)(?:node_modules|artifacts|\.wrangler|\.dev\.vars(?:\.[^/]+)?|\.env(?:\.[^/]+)?)(?:\/|$)|\.(?:pem|key)$/;
+  assert.deepEqual(tracked.filter(path => excluded.test(path)), []);
+});
