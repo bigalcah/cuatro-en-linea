@@ -118,7 +118,6 @@ export class Rooms {
       return;
     }
     member.connection = null;
-    room.votes.delete(member);
     const deadline = this.clock.now() + reconnectWindowMs;
     this.reserveUntil(member, deadline);
   }
@@ -209,6 +208,7 @@ export class Rooms {
     player.reservation = null;
     this.tokens.delete(player.token);
     const { room } = player;
+    room.votes.delete(player);
     const winner = opposite(player.role);
     if (room.state.status === 'playing' && room.seats[winner]) {
       room.state = { ...room.state, status: 'forfeit', winner, turn: null, win_cells: [] };
@@ -247,7 +247,8 @@ export class Rooms {
     this.settleExpired(room);
     const red = room.seats.R;
     const yellow = room.seats.A;
-    if (!red?.connection || !yellow?.connection || room.state.status === 'playing') {
+    if (!red || !yellow || room.state.status === 'playing' ||
+      !(red.connection || red.reservation) || !(yellow.connection || yellow.reservation)) {
       return this.fail(connection, 'invalid_message');
     }
     room.votes.add(member);
@@ -260,8 +261,8 @@ export class Rooms {
     room.state = createGame();
     room.game++;
     this.record(room);
-    this.attach(yellow.connection, yellow);
-    this.attach(red.connection, red);
+    if (yellow.connection) this.attach(yellow.connection, yellow);
+    if (red.connection) this.attach(red.connection, red);
     this.broadcast(room);
   }
 

@@ -100,6 +100,32 @@ test('AC-009 E1-TC-13 restarts only after both players vote and swaps colors', (
   assert.equal(red.last('state').board[5], '..R....');
 });
 
+for (const voteBeforeDisconnect of [false, true]) {
+  test(`AC-009 E1-TC-13 honors a rematch vote ${voteBeforeDisconnect ? 'before' : 'during'} a reserved disconnection`, () => {
+    const clock = fakeClock();
+    const rooms = new Rooms(clock);
+    const { red, yellow, room } = pair(rooms);
+    const vote = { type: 'rematch', room };
+    for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
+      (index % 2 ? yellow : red).send({ type: 'move', room, col });
+    }
+    const { token } = yellow.last('session');
+    if (voteBeforeDisconnect) yellow.send(vote);
+    yellow.close();
+    red.send(vote);
+    assert.equal(red.last('error'), undefined);
+    assert.equal(red.last('state').seq, voteBeforeDisconnect ? 0 : 7);
+
+    clock.advance(30_000);
+    const returning = connect(rooms);
+    returning.send({ type: 'resume', token });
+    if (!voteBeforeDisconnect) returning.send(vote);
+    assert.equal(returning.last('state').seq, 0);
+    assert.equal(returning.last('session').role, 'R');
+    assert.equal(red.last('session').role, 'A');
+  });
+}
+
 test('AC-012 E1-TC-12-A applies nickname bounds to creation and joining', () => {
   const rooms = new Rooms(fakeClock());
   const { room } = pair(rooms);
