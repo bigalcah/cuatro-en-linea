@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es" data-wf-template="canonical">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cuatro en Línea</title>
+  <style>
+    :root { --bg:#f3f5f8; --surface:#fff; --text:#172033; --muted:#647089; --brand:#315fce; --shadow:0 12px 30px rgba(25,40,70,.12); }
+    [data-theme="dark"] { --bg:#10141d; --surface:#1a2130; --text:#f4f6fb; --muted:#a9b2c4; --brand:#82a6ff; --shadow:0 12px 30px rgba(0,0,0,.35); }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,sans-serif; color:var(--text); background:var(--bg); }
+    .shell { min-height:100vh; display:grid; grid-template-columns:240px 1fr; }
+    nav { padding:24px; background:var(--surface); box-shadow:var(--shadow); }
+    main { padding:clamp(24px,5vw,64px); }
+    .card { max-width:680px; margin:auto; padding:clamp(16px,4vw,32px); border-radius:16px; background:var(--surface); box-shadow:var(--shadow); animation:enter .35s ease-out; }
+    .menu { color:var(--text); font-weight:750; text-decoration:none; padding:10px 12px; border-radius:10px; }
+    .menu:hover { background:var(--bg); }
+    .bi { width:1em; height:1em; vertical-align:-.125em; fill:currentColor; }
+    .theme-toggle { margin:16px 0 0 12px; padding:8px 12px; border:1px solid var(--muted); border-radius:8px; color:var(--text); background:var(--surface); cursor:pointer; }
+    h1 { margin-top:0; font-size:clamp(2rem,6vw,3.3rem); letter-spacing:-.05em; line-height:1; }
+    button, input { font:inherit; }
+    button { min-height:44px; cursor:pointer; }
+    button:disabled { cursor:default; }
+    button:focus-visible, input:focus-visible { outline:3px solid var(--brand); outline-offset:3px; }
+    .lobby { display:grid; gap:16px; }
+    label { display:grid; gap:6px; font-weight:650; }
+    input { width:100%; padding:10px 12px; border:1px solid var(--muted); border-radius:8px; background:var(--surface); color:var(--text); }
+    .actions, .room-meta, .players { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+    .game-actions { margin-top:16px; }
+    .action { border:1px solid var(--muted); border-radius:8px; padding:8px 14px; background:var(--surface); color:var(--text); font-weight:680; }
+    .primary { background:#2853a9; border-color:#2853a9; color:#fff; }
+    .action:disabled { opacity:.55; }
+    .room-meta { justify-content:space-between; color:var(--muted); }
+    .room-meta code { color:var(--text); letter-spacing:.12em; font-weight:750; }
+    .players { padding:0; list-style:none; }
+    .players li { display:flex; align-items:center; gap:7px; padding:5px 10px; border:1px solid var(--muted); border-radius:999px; overflow-wrap:anywhere; }
+    .player-color { color:var(--muted); font-size:.875em; }
+    .marker { display:inline-block; flex:none; width:14px; height:14px; border-radius:50%; }
+    .red { background:#ed5b68; }
+    .yellow { background:#ffcd49; }
+    .board { display:grid; grid-template-columns:repeat(7,1fr); gap:clamp(3px,1vw,9px); padding:clamp(6px,1.8vw,16px); border-radius:18px; background:#263d65; box-shadow:inset 0 -5px 0 #142644; }
+    .column { display:grid; align-content:start; gap:clamp(3px,1vw,9px); padding:0; border:0; border-radius:9px; background:none; }
+    .column:focus-visible { outline-color:#fff; }
+    .column:not(:disabled):hover { background:#506180; }
+    .cell { display:block; width:100%; aspect-ratio:1; border-radius:50%; box-shadow:inset 0 3px 5px #0005; }
+    .cell.empty { background:#132541; }
+    .cell.winning { outline:3px solid #fff; outline-offset:-4px; }
+    .status { font-weight:750; }
+    .feedback { min-height:1.5em; color:var(--muted); margin-bottom:0; }
+    [hidden] { display:none!important; }
+    @keyframes enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+    @media (max-width:720px) {
+      .shell { grid-template-columns:1fr; grid-template-rows:auto 1fr; }
+      nav { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 16px; box-shadow:none; }
+      .theme-toggle { margin:0; }
+    }
+    @media (prefers-color-scheme:dark) { :root:not([data-theme]) { --bg:#10141d; --surface:#1a2130; --text:#f4f6fb; --muted:#a9b2c4; --brand:#82a6ff; --shadow:0 12px 30px rgba(0,0,0,.35); } }
+    @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav aria-label="Navegación principal">
+      <a class="menu" href="#inicio"><svg class="bi bi-grid" aria-hidden="true" viewBox="0 0 16 16"><path d="M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1zm8 0h6v6H9z"/></svg> Sala de juego</a>
+      <button class="theme-toggle" type="button" aria-pressed="false">Cambiar tema</button>
+    </nav>
+    <main id="inicio">
+      <section class="card">
+        <h1>Cuatro en Línea</h1>
+        <form class="lobby" id="lobby">
+          <label>Tu apodo <input id="nick" name="nick" required autocomplete="off"></label>
+          <label>Código de sala <input id="code" name="code" maxlength="6" autocapitalize="characters" autocomplete="off"></label>
+          <div class="actions">
+            <button class="action primary" name="mode" value="create" disabled>Crear sala</button>
+            <button class="action" name="mode" value="join" disabled>Unirse</button>
+          </div>
+        </form>
+        <section id="game" aria-label="Partida" hidden>
+          <div class="room-meta"><span>Sala <code id="room"></code></span><span>Espectadores <strong id="spectators">0</strong></span></div>
+          <ul class="players" id="players" aria-label="Jugadores"></ul>
+          <p class="status" id="status" role="status"></p>
+          <div class="board" id="board" aria-label="Tablero de siete columnas y seis filas"></div>
+          <div class="actions game-actions">
+            <button class="action primary" type="button" id="rematch" hidden>Aceptar revancha</button>
+            <button class="action" type="button" id="leave">Salir de la sala</button>
+          </div>
+        </section>
+        <p class="feedback" id="feedback" role="status">Conectando…</p>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

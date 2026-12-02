@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Rooms } from '../src/rooms.ts';
+import { hashState } from '../src/game.ts';
+
+function fakeClock() {
+  let now = 0;
+  const tasks = new Map();
+  return {
+    now: () => now,
+    schedule(delay, callback) {
+      tasks.set(callback, now + delay);
+      return () => tasks.delete(callback);
+    },
+    advance(ms, deliver = true) {
+      now += ms;
+      if (!deliver) return;
+      for (const [callback, deadline] of tasks) {
+        if (deadline <= now) {
+          tasks.delete(callback);
+          callback();
+        }
+      }
+    },
+  };
+}
+
+test('AC-008 E1-TC-10 applies an expired reservation before a move', () => {
+  const clock = fakeClock();
+  const rooms = new Rooms(clock);
+  const { red, yellow, room } = pair(rooms);
+  yellow.close();
+  clock.advance(61_000, false);
+  red.send({ type: 'move', room, col: 3 });
+  assert.equal(red.last('state').status, 'forfeit');
+  assert.equal(red.last('state').seq, 0);
+  assert.equal(red.last('error').code, 'game_over');
+});
+
+test('AC-008 E1-TC-10 awards the first expired deadline even if the other player tries to resume first', () => {
+  const clock = fakeClock();
+  const rooms = new Rooms(clock);
+  const { red, yellow, room } = pair(rooms);
+  const spectator = connect(rooms);
+  spectator.send({ type: 'join', room, nick: 'Público' });
+  const { token } = red.last('session');
+  yellow.close();
+  clock.advance(1000, false);
+  red.close();
+  clock.advance(61_000, false);
+  const returning = connect(rooms);
+  returning.send({ type: 'resume', token });
+  assert.equal(returning.last('error').code, 'invalid_message');
+  assert.equal(spectator.last('state').status, 'forfeit');
+  assert.equal(spectator.last('state').winner, 'R');
+});
+
+const create = { type: 'create', nick: 'Ana' };
+function connect(rooms) {
+  const messages = [];
+  const connection = rooms.connect(message => messages.push(message));
+  return {
+    send: message => rooms.receive(connection, message),
+    close: () => rooms.disconnect(connection),
+    last: type => messages.findLast(message => message.type === type),
+  };
+}
+
+function pair(rooms) {
+  const red = connect(rooms);
+  const yellow = connect(rooms);
+  red.send(create);
+  const { room } = red.last('session');
+  yellow.send({ type: 'join', room, nick: 'Luis' });
+  return { red, yellow, room };
+}
+
+test('AC-009 E1-TC-13 restarts only after both players vote and swaps colors', () => {
+  const rooms = new Rooms(fakeClock());
+  const { red, yellow, room } = pair(rooms);
+  const vote = { type: 'rematch', room };
+  red.send(vote);
+  assert.equal(red.last('error').code, 'invalid_message');
+  for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
+    (index % 2 ? yellow : red).send({ type: 'move', room, col });
+  }
+  assert.equal(red.last('state').status, 'win');
+  red.send(vote);
+  red.send(vote);
+  assert.equal(red.last('state').seq, 7);
+  yellow.send(vote);
+  const initial = red.last('state');
+  assert.equal(initial.seq, 0);
+  assert.equal(initial.turn, 'R');
+  assert.equal(hashState(initial), 'c0ed0d6305ed39d5a73ade87dec83ac095a7f3ef3e7c6b91f457c6db12c039bc');
+  assert.equal(red.last('session').role, 'A');
+  assert.equal(yellow.last('session').role, 'R');
+  assert.deepEqual(initial.players, [{ color: 'R', nick: 'Luis' }, { color: 'A', nick: 'Ana' }]);
+  yellow.send({ type: 'move', room, col: 2 });
+  assert.equal(red.last('state').board[5], '..R....');
+});
+
+for (const voteBeforeDisconnect of [false, true]) {
+  test(`AC-009 E1-TC-13 honors a rematch vote ${voteBeforeDisconnect ? 'before' : 'during'} a reserved disconnection`, () => {
+    const clock = fakeClock();
+    const rooms = new Rooms(clock);
+    const { red, yellow, room } = pair(rooms);
+    const vote = { type: 'rematch', room };
+    for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
+      (index % 2 ? yellow : red).send({ type: 'move', room, col });
+    }
+    const { token } = yellow.last('session');
+    if (voteBeforeDisconnect) yellow.send(vote);
+    yellow.close();
+    red.send(vote);
+    assert.equal(red.last('error'), undefined);
+    assert.equal(red.last('state').seq, voteBeforeDisconnect ? 0 : 7);
+
+    clock.advance(30_000);
+    const returning = connect(rooms);
+    returning.send({ type: 'resume', token });
+    if (!voteBeforeDisconnect) returning.send(vote);
+    assert.equal(returning.last('state').seq, 0);
+    assert.equal(returning.last('session').role, 'R');
+    assert.equal(red.last('session').role, 'A');
+  });
+}
+
+test('AC-012 E1-TC-12-A applies nickname bounds to creation and joining', () => {
+  const rooms = new Rooms(fakeClock());
+  const { room } = pair(rooms);
+  for (const nick of ['', 'a', '😀'.repeat(16), 'a'.repeat(17), '<img src=x onerror=alert(1)>']) {
+    const allowed = [1, 16].includes([...nick].length);
+    for (const request of [{ type: 'create', nick }, { type: 'join', room, nick }]) {
+      const client = connect(rooms);
+      client.send(request);
+      if (allowed) assert.ok(client.last('session'));
+      else assert.equal(client.last('error').code, 'nick_invalid');
+    }
+  }
+});
+
+test('AC-001 E1-TC-13 issues 1000 distinct active room codes', () => {
+  const rooms = new Rooms(fakeClock());
+  const codes = Array.from({ length: 1000 }, () => {
+    const client = connect(rooms);
+    client.send(create);
+    const { room } = client.last('session');
+    assert.match(room, /^[A-Z2-9]{6}$/);
+    return room;
+  });
+  assert.equal(new Set(codes).size, 1000);
+});
+
+test('AC-002 E1-TC-11 vertical_access_denied and eight spectator slots', () => {
+  const rooms = new Rooms(fakeClock());
+  const { red, yellow, room } = pair(rooms);
+  assert.equal(red.last('session').role, 'R');
+  assert.equal(yellow.last('session').role, 'A');
+  assert.equal(yellow.last('state').turn, 'R');
+  for (let i = 0; i <= 8; i++) {
+    const watcher = connect(rooms);
+    watcher.send({ type: 'join', room, nick: 'Público' });
+    if (i === 8) {
+      assert.equal(watcher.last('error').code, 'room_full');
+    } else {
+      assert.equal(watcher.last('session').role, 'spectator');
+      assert.equal(watcher.last('state').spectators, i + 1);
+      watcher.send({ type: 'move', room, col: 0 });
+      assert.equal(watcher.last('error').code, 'spectator_cannot_move');
+    }
+  }
+  assert.equal(red.last('state').seq, 0);
+});
+
+test('AC-002 anonymous_denied and horizontal_access_denied', () => {
+  const rooms = new Rooms(fakeClock());
+  const { red, room } = pair(rooms);
+  const other = pair(rooms);
+  const stranger = connect(rooms);
+  stranger.send({ type: 'move', room, col: 0 });
+  other.red.send({ type: 'move', room, col: 0 });
+  assert.equal(stranger.last('error').code, 'invalid_message');
+  assert.equal(other.red.last('error').code, 'invalid_message');
+  assert.equal(red.last('state').seq, 0);
+});
+
+for (const elapsed of [30_000, 61_000]) {
+  test(`AC-008 E1-TC-${elapsed === 30_000 ? '09' : '10'} reconnects after ${elapsed}ms`, () => {
+    const clock = fakeClock();
+    const rooms = new Rooms(clock);
+    const { red, yellow, room } = pair(rooms);
+    red.send({ type: 'move', room, col: 3 });
+    yellow.send({ type: 'move', room, col: 4 });
+    red.send({ type: 'move', room, col: 3 });
+    const before = red.last('state');
+    assert.equal(before.seq, 3);
+    const { token } = yellow.last('session');
+    yellow.close();
+    clock.advance(elapsed);
+    const returning = connect(rooms);
+    returning.send({ type: 'resume', token });
+    if (elapsed === 30_000) {
+      assert.deepEqual(returning.last('state'), before);
+      assert.equal(returning.last('session').role, 'A');
+      clock.advance(31_000);
+      assert.deepEqual(red.last('state'), before);
+    } else {
+      assert.equal(red.last('state').status, 'forfeit');
+      assert.equal(red.last('state').winner, 'R');
+      assert.equal(red.last('state').seq, 3);
+      assert.equal(returning.last('error').code, 'invalid_message');
+    }
+  });
+}

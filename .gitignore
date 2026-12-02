@@ -9,3 +9,4 @@ coverage.json
 .wf-junit.xml
 dist/
 build/
+artifacts/

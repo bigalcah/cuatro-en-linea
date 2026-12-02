@@ -1,0 +1,361 @@
+{
+ "E1-TC-01": {
+  "input_cols": [
+   3,
+   4,
+   3,
+   4,
+   3,
+   4,
+   3
+  ],
+  "errores": [],
+  "estado_final": {
+   "board": [
+    ".......",
+    ".......",
+    "...R...",
+    "...RA..",
+    "...RA..",
+    "...RA.."
+   ],
+   "seq": 7,
+   "status": "win",
+   "turn": null,
+   "winner": "R",
+   "win_cells": [
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     5,
+     3
+    ]
+   ]
+  },
+  "sha256": "56cfdf23fb7ab71e85f4d83bb06f790dd0f410ece47aa836b30b891589d5690a"
+ },
+ "E1-TC-02": {
+  "input_cols": [
+   0,
+   0,
+   1,
+   1,
+   2,
+   2,
+   3
+  ],
+  "errores": [],
+  "estado_final": {
+   "board": [
+    ".......",
+    ".......",
+    ".......",
+    ".......",
+    "AAA....",
+    "RRRR..."
+   ],
+   "seq": 7,
+   "status": "win",
+   "turn": null,
+   "winner": "R",
+   "win_cells": [
+    [
+     5,
+     0
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     5,
+     3
+    ]
+   ]
+  },
+  "sha256": "5d4c89d0cc7674a4e9b21a0e1ef84008b8bfb5de775568a646ca0afef8789291"
+ },
+ "E1-TC-03": {
+  "input_cols": [
+   0,
+   1,
+   1,
+   2,
+   3,
+   2,
+   2,
+   3,
+   6,
+   3,
+   3
+  ],
+  "errores": [],
+  "estado_final": {
+   "board": [
+    ".......",
+    ".......",
+    "...R...",
+    "..RA...",
+    ".RAA...",
+    "RAAR..R"
+   ],
+   "seq": 11,
+   "status": "win",
+   "turn": null,
+   "winner": "R",
+   "win_cells": [
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     0
+    ]
+   ]
+  },
+  "sha256": "71597ae51ead5f41100b850a951ccc5d67b4518e7fc5b6179b7ae7fe273f43cd"
+ },
+ "E1-TC-04": {
+  "input_cols": [
+   6,
+   5,
+   5,
+   4,
+   3,
+   4,
+   4,
+   3,
+   0,
+   3,
+   3
+  ],
+  "errores": [],
+  "estado_final": {
+   "board": [
+    ".......",
+    ".......",
+    "...R...",
+    "...AR..",
+    "...AAR.",
+    "R..RAAR"
+   ],
+   "seq": 11,
+   "status": "win",
+   "turn": null,
+   "winner": "R",
+   "win_cells": [
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     5,
+     6
+    ]
+   ]
+  },
+  "sha256": "d9b28dd9e2751b5f503c628d719eafd1f20fa5c89cc7a7143403ede585848569"
+ },
+ "E1-TC-05": {
+  "input": "R:3 ; R:4",
+  "respuesta_2": {
+   "ok": false,
+   "code": "not_your_turn"
+  },
+  "estado_final": {
+   "board": [
+    ".......",
+    ".......",
+    ".......",
+    ".......",
+    ".......",
+    "...R..."
+   ],
+   "seq": 1,
+   "status": "playing",
+   "turn": "A",
+   "winner": null,
+   "win_cells": []
+  },
+  "sha256": "f946c543846b542f660982a9b4214ba567b515f7150dfda570258e0a846c72a6"
+ },
+ "E1-TC-06": {
+  "input_cols": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "errores": [
+   {
+    "jugada": 7,
+    "col": 0,
+    "code": "column_full"
+   }
+  ],
+  "estado_final": {
+   "board": [
+    "A......",
+    "R......",
+    "A......",
+    "R......",
+    "A......",
+    "R......"
+   ],
+   "seq": 6,
+   "status": "playing",
+   "turn": "R",
+   "winner": null,
+   "win_cells": []
+  },
+  "sha256": "a3b4a0c3f95fe436294941af56fb781c37eb7da6157a72f2b07a8fef1dc2fff2"
+ },
+ "E1-TC-07": {
+  "input": "R:7 ; R:-1 ; R:'x'",
+  "respuestas": [
+   {
+    "ok": false,
+    "code": "invalid_column"
+   },
+   {
+    "ok": false,
+    "code": "invalid_column"
+   },
+   {
+    "ok": false,
+    "code": "invalid_message"
+   }
+  ],
+  "estado_final": {
+   "board": [
+    ".......",
+    ".......",
+    ".......",
+    ".......",
+    ".......",
+    "......."
+   ],
+   "seq": 0,
+   "status": "playing",
+   "turn": "R",
+   "winner": null,
+   "win_cells": []
+  },
+  "sha256": "c0ed0d6305ed39d5a73ade87dec83ac095a7f3ef3e7c6b91f457c6db12c039bc"
+ },
+ "E1-TC-08": {
+  "input_cols": [
+   6,
+   6,
+   6,
+   4,
+   1,
+   5,
+   4,
+   0,
+   1,
+   2,
+   4,
+   1,
+   1,
+   0,
+   0,
+   4,
+   5,
+   5,
+   5,
+   6,
+   0,
+   6,
+   2,
+   0,
+   2,
+   2,
+   1,
+   4,
+   1,
+   5,
+   5,
+   2,
+   2,
+   0,
+   4,
+   6,
+   3,
+   3,
+   3,
+   3,
+   3,
+   3
+  ],
+  "errores": [],
+  "estado_final": {
+   "board": [
+    "ARRARRA",
+    "ARARAAA",
+    "RRAAARA",
+    "RARRRAR",
+    "ARRARRA",
+    "ARARAAR"
+   ],
+   "seq": 42,
+   "status": "draw",
+   "turn": null,
+   "winner": null,
+   "win_cells": []
+  },
+  "sha256": "43c20347b854de755e9fbb6efea8747520b417d67c2a7e07cff99b0129cfe76c"
+ },
+ "estado_inicial": {
+  "estado": {
+   "board": [
+    ".......",
+    ".......",
+    ".......",
+    ".......",
+    ".......",
+    "......."
+   ],
+   "seq": 0,
+   "status": "playing",
+   "turn": "R",
+   "winner": null,
+   "win_cells": []
+  },
+  "sha256": "c0ed0d6305ed39d5a73ade87dec83ac095a7f3ef3e7c6b91f457c6db12c039bc"
+ }
+}
