@@ -12,7 +12,13 @@ const text = selector => `document.querySelector(${JSON.stringify(selector)}).te
 async function wait(page, expression) {
   const stop = performance.now() + 4000;
   while (performance.now() < stop) {
-    if (await page.evaluate(expression)) return;
+    try {
+      if (await page.evaluate(expression)) return;
+    } catch (error) {
+      if (!(error instanceof Error) || !/Execution context was destroyed|Cannot find (?:default )?context/.test(error.message)) {
+        throw error;
+      }
+    }
     await pause(20);
   }
   assert.fail(`Browser condition did not become true: ${expression}`);
@@ -29,7 +35,7 @@ async function admit(page, mode, nick, room = '') {
   await wait(page, 'document.querySelector("#game")?.hidden === false && document.querySelector("#room").textContent.length === 6');
 }
 
-test('AC-010 AC-012 AC-015 E1-TC-03 E1-TC-12-B/C plays and captures a local browser game', { timeout: 30000 }, async t => {
+test('AC-010 AC-012 AC-015 AC-020 AC-021 AC-023 E1-TC-03 E1-TC-12-B/C plays and captures a local browser game', { timeout: 30000 }, async t => {
   const origin = await startApp(t);
   const newPage = await startChrome(t);
   const [red, yellow, viewer] = await Promise.all([newPage(origin), newPage(origin), newPage(origin)]);
@@ -108,6 +114,10 @@ test('AC-010 AC-012 AC-015 E1-TC-03 E1-TC-12-B/C plays and captures a local brow
   await yellow.evaluate('document.querySelector("#rematch").click()');
   await wait(red, 'document.querySelector("#rematch").textContent === "Aceptar revancha"');
   assert.equal(await yellow.evaluate(text('#rematch-status')), 'Revancha solicitada. Esperando respuesta…');
+  await red.evaluate('window.beforeRematchReload = true');
+  await red.send('Page.reload');
+  await wait(red, `!window.beforeRematchReload && document.querySelector('#rematch')?.textContent === 'Aceptar revancha'`);
+  assert.equal(await red.evaluate('document.querySelector("#board").dataset.seq'), String(input_cols.length));
   await red.evaluate('document.querySelector("#rematch").click()');
   await wait(viewer, 'document.querySelector("#board").dataset.seq === "0"');
   assert.equal(await viewer.evaluate(text('#players .nick')), 'Luis');

@@ -70,7 +70,7 @@ export async function startChrome(t) {
   }
 
   await command('Browser.getVersion');
-  return async origin => {
+  return async (origin, beforeNavigate) => {
     const { targetId } = await command('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
     const send = (method, params) => command(method, params, sessionId);
@@ -85,6 +85,7 @@ export async function startChrome(t) {
     });
     await send('Page.enable');
     await send('Network.enable');
+    if (beforeNavigate) await send('Page.addScriptToEvaluateOnNewDocument', { source: beforeNavigate });
     await send('Page.navigate', { url: origin });
     return {
       requests, dialogs, send,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Rooms } from '../src/rooms.ts';
 import { hashState } from '../src/game.ts';
@@ -142,6 +143,61 @@ for (const requestBeforeDisconnect of [false, true]) {
     assert.equal(returning.last('state').seq, 0);
     assert.equal(returning.last('session').role, 'A');
     assert.equal(yellow.last('session').role, 'R');
+  });
+}
+
+const drawColumns = JSON.parse(readFileSync(new URL('./fixtures/e1_esperado.json', import.meta.url)))['E1-TC-08'].input_cols;
+
+for (const firstColor of ['R', 'A']) {
+  test(`AC-022 counts the second draw request as acceptance when ${firstColor} requests first`, () => {
+    const clock = fakeClock();
+    const rooms = new Rooms(clock);
+    const { red, yellow, room } = pair(rooms);
+    for (const [index, col] of drawColumns.entries()) {
+      clock.advance(150);
+      (index % 2 ? yellow : red).send({ type: 'move', room, col });
+    }
+    const request = { type: 'rematch', room, game: red.last('state').game, action: 'request' };
+    const [first, second] = firstColor === 'R' ? [red, yellow] : [yellow, red];
+    assert.equal(first.last('state').status, 'draw');
+    first.send(request);
+    first.send(request);
+    assert.equal(second.last('state').status, 'draw');
+    assert.equal(second.last('state').rematch.requester, firstColor);
+    second.send(request);
+    assert.equal(first.last('state').game, 2);
+    assert.equal(first.last('state').seq, 0);
+    assert.equal(first.last('state').rematch, null);
+    second.send(request);
+    assert.equal(first.last('state').game, 2);
+  });
+}
+
+for (const departure of ['leave', 'expiry']) {
+  test(`AC-023 drops a pending request after a player leaves by ${departure}`, () => {
+    const clock = fakeClock();
+    const rooms = new Rooms(clock);
+    const { red, yellow, room } = pair(rooms);
+    for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
+      (index % 2 ? yellow : red).send({ type: 'move', room, col });
+    }
+    const token = red.last('session').token;
+    const request = { type: 'rematch', room, game: 1, action: 'request' };
+    yellow.send(request);
+    const before = yellow.last('state');
+    assert.equal(before.rematch.requester, 'A');
+    if (departure === 'leave') red.send({ type: 'leave', room });
+    else {
+      red.close();
+      clock.advance(61_000);
+    }
+    const after = yellow.last('state');
+    assert.equal(after.rematch, null);
+    assert.equal(after.game, before.game);
+    assert.equal(hashState(after), hashState(before));
+    const returning = connect(rooms);
+    returning.send({ type: 'resume', token });
+    assert.equal(returning.last('error').code, 'invalid_message');
   });
 }
 

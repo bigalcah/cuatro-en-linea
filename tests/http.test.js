@@ -42,6 +42,34 @@ function hash({ board, seq, status, turn, win_cells, winner }) {
   return createHash('sha256').update(JSON.stringify({ board, seq, status, turn, win_cells, winner })).digest('hex');
 }
 
+test('AC-020 AC-021 enforces the rematch order over direct HTTP messages', { timeout: 10000 }, async t => {
+  const origin = await startApp(t);
+  const clients = await Promise.all([connect(origin), connect(origin), connect(origin)]);
+  const [red, yellow, spectator] = clients;
+  t.after(() => clients.forEach(client => client.close()));
+  await red.send({ type: 'create', nick: 'Ana' });
+  const { room } = await red.next(event => event.type === 'session');
+  await yellow.send({ type: 'join', room, nick: 'Luis' });
+  await spectator.send({ type: 'join', room, nick: 'Público' });
+  for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
+    await clients[index % 2].send({ type: 'move', room, col });
+  }
+  const victory = await red.next(event => event.type === 'state' && event.status === 'win');
+  const request = { type: 'rematch', room, game: victory.game, action: 'request' };
+  const accept = { ...request, action: 'accept' };
+  for (const [client, action] of [[red, request], [red, accept], [spectator, request], [spectator, accept]]) {
+    await client.send(action);
+    assert.equal((await client.next(event => event.type === 'error')).code, 'invalid_message');
+  }
+  await yellow.send(request);
+  const pending = await red.next(event => event.type === 'state' && event.rematch?.requester === 'A');
+  assert.equal(hash(pending), hash(victory));
+  await red.send(accept);
+  const restarted = await spectator.next(event => event.type === 'state' && event.game === victory.game + 1);
+  assert.equal(restarted.seq, 0);
+  assert.equal(restarted.players[0].nick, 'Luis');
+});
+
 test('AC-007 E1-TC-14 synchronizes three localhost clients across 200 moves', { timeout: 20000 }, async t => {
   const origin = await startApp(t);
   const samples = [];
