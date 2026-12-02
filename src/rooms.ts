@@ -94,15 +94,14 @@ export class Rooms {
     }
     member.connection = null;
     const deadline = this.clock.now() + reconnectWindowMs;
-    const cancel = this.clock.schedule(reconnectWindowMs, () => this.expire(member));
-    member.reservation = { deadline, cancel };
+    this.reserveUntil(member, deadline);
   }
 
   private admit(connection: Connection, request: Extract<Request, { type: 'create' | 'join' }>): void {
     if (connection.member) return this.fail(connection, 'invalid_message');
     const length = [...request.nick].length;
     if (length < 1 || length > 16) return this.fail(connection, 'nick_invalid');
-    const room = request.type === 'create' ? this.createRoom() : this.rooms.get(request.room);
+    const room = request.type === 'create' ? this.createRoom() : this.activeRoom(request.room);
     if (!room) return this.fail(connection, 'invalid_message');
 
     const role = colors.find(color => !room.seats[color]);
@@ -140,16 +139,41 @@ export class Rooms {
 
   private resume(connection: Connection, token: string): void {
     const player = this.tokens.get(token);
-    if (connection.member || !player?.reservation) return this.fail(connection, 'invalid_message');
-    if (this.clock.now() >= player.reservation.deadline) {
-      this.expire(player);
-      return this.fail(connection, 'invalid_message');
-    }
+    if (connection.member || !player) return this.fail(connection, 'invalid_message');
+    this.settleExpired(player.room);
+    if (!player.reservation) return this.fail(connection, 'invalid_message');
     player.reservation.cancel();
     player.reservation = null;
     player.connection = connection;
     this.attach(connection, player);
     connection.send(this.snapshot(player.room));
+  }
+
+  private activeRoom(code: string): Room | undefined {
+    const room = this.rooms.get(code);
+    if (room) this.settleExpired(room);
+    return this.rooms.get(code);
+  }
+
+  private reserveUntil(player: Player, deadline: number): void {
+    const delay = Math.max(1, Math.ceil(deadline - this.clock.now()));
+    const cancel = this.clock.schedule(delay, () => {
+      if (player.reservation?.deadline !== deadline) return;
+      if (this.clock.now() < deadline) this.reserveUntil(player, deadline);
+      else this.settleExpired(player.room);
+    });
+    player.reservation = { deadline, cancel };
+  }
+
+  private settleExpired(room: Room): void {
+    const now = this.clock.now();
+    const expired = colors.flatMap(color => {
+      const player = room.seats[color];
+      const reservation = player?.reservation;
+      return player && reservation && reservation.deadline <= now ? [{ player, deadline: reservation.deadline }] : [];
+    });
+    expired.sort((a, b) => a.deadline - b.deadline);
+    for (const { player } of expired) this.expire(player);
   }
 
   private expire(player: Player): void {
@@ -179,6 +203,7 @@ export class Rooms {
     if (!member || member.room.code !== request.room) return this.fail(connection, 'invalid_message');
     if (member.role === 'spectator') return this.fail(connection, 'spectator_cannot_move');
     const { room } = member;
+    this.settleExpired(room);
     if (!room.seats.A || !room.seats.R) return this.fail(connection, 'invalid_message');
     const result = move(room.state, member.role, request.col);
     if (!result.ok) return this.fail(connection, result.code);

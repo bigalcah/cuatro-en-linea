@@ -11,8 +11,9 @@ function fakeClock() {
       tasks.set(callback, now + delay);
       return () => tasks.delete(callback);
     },
-    advance(ms) {
+    advance(ms, deliver = true) {
       now += ms;
+      if (!deliver) return;
       for (const [callback, deadline] of tasks) {
         if (deadline <= now) {
           tasks.delete(callback);
@@ -22,6 +23,36 @@ function fakeClock() {
     },
   };
 }
+
+test('AC-008 E1-TC-10 applies an expired reservation before a move', () => {
+  const clock = fakeClock();
+  const rooms = new Rooms(clock);
+  const { red, yellow, room } = pair(rooms);
+  yellow.close();
+  clock.advance(61_000, false);
+  red.send({ type: 'move', room, col: 3 });
+  assert.equal(red.last('state').status, 'forfeit');
+  assert.equal(red.last('state').seq, 0);
+  assert.equal(red.last('error').code, 'game_over');
+});
+
+test('AC-008 E1-TC-10 awards the first expired deadline even if the other player tries to resume first', () => {
+  const clock = fakeClock();
+  const rooms = new Rooms(clock);
+  const { red, yellow, room } = pair(rooms);
+  const spectator = connect(rooms);
+  spectator.send({ type: 'join', room, nick: 'Público' });
+  const { token } = red.last('session');
+  yellow.close();
+  clock.advance(1000, false);
+  red.close();
+  clock.advance(61_000, false);
+  const returning = connect(rooms);
+  returning.send({ type: 'resume', token });
+  assert.equal(returning.last('error').code, 'invalid_message');
+  assert.equal(spectator.last('state').status, 'forfeit');
+  assert.equal(spectator.last('state').winner, 'R');
+});
 
 const create = { type: 'create', nick: 'Ana' };
 function connect(rooms) {
