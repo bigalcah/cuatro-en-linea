@@ -8,6 +8,7 @@ let connection = null;
 let role = null;
 let state = null;
 let resuming = false;
+const rematch = $('rematch');
 
 const columns = Array.from({ length: 7 }, (_, col) => {
   const button = document.createElement('button');
@@ -43,7 +44,10 @@ function render() {
     const name = document.createElement('bdi');
     name.className = 'nick';
     renderNick(name, nick);
-    item.append(marker, name, document.createTextNode(` · ${colors[color]}`));
+    const label = document.createElement('span');
+    label.className = 'player-color';
+    label.textContent = colors[color];
+    item.append(marker, name, label);
     return item;
   });
   $('players').replaceChildren(...players);
@@ -54,6 +58,8 @@ function render() {
   if (state.status === 'forfeit') status = `Victoria de ${colors[state.winner]} por abandono`;
   if (state.status === 'playing' && players.length < 2) status = 'Esperando al segundo jugador';
   $('status').textContent = status;
+  rematch.hidden = role === 'spectator' || state.status === 'playing' || state.status === 'forfeit';
+  rematch.disabled = !connection;
   board.dataset.seq = state.seq;
   for (const [col, { button, cells }] of columns.entries()) {
     const enabled = connection && players.length === 2 && state.turn === role && state.status === 'playing';
@@ -67,6 +73,17 @@ function render() {
     }
   }
 }
+
+rematch.addEventListener('click', () => {
+  if (state && connection) {
+    void send({ type: 'rematch', room: state.room });
+    $('feedback').textContent = 'Revancha solicitada.';
+  }
+});
+$('leave').addEventListener('click', () => {
+  sessionStorage.removeItem(sessionKey);
+  location.reload();
+});
 
 async function send(message) {
   try {

@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { createGame, move, opposite } from './game.ts';
-import { parse, reasons } from './protocol.ts';
+import { createGame, hashState, move, opposite } from './game.ts';
+import { parse, parseJson, reasons } from './protocol.ts';
 import type { Color, State } from './game.ts';
 import type { Request } from './protocol.ts';
 
@@ -17,7 +17,12 @@ type Event =
     readonly spectators: number;
   });
 
-type Connection = { readonly send: (event: Event) => void; member: Member | null; closed: boolean };
+type Connection = {
+  readonly send: (event: Event) => void;
+  readonly recentMessages: number[];
+  member: Member | null;
+  closed: boolean;
+};
 type Reservation = { readonly deadline: number; readonly cancel: () => void };
 type Player = {
   readonly nick: string;
@@ -33,8 +38,11 @@ type Room = {
   readonly code: string;
   readonly seats: Partial<Record<Color, Player>>;
   readonly spectators: Set<Connection>;
+  readonly votes: Set<Player>;
+  game: number;
   state: State;
 };
+type PlayedMove = { readonly color: Color; readonly col: number };
 type Clock = {
   readonly now: () => number;
   readonly schedule: (delay: number, callback: () => void) => () => void;
@@ -54,20 +62,35 @@ const colors = ['R', 'A'] as const;
 
 export class Rooms {
   readonly clock: Clock;
+  private readonly writeLog: (jsonl: string) => void;
   private readonly rooms = new Map<string, Room>();
   private readonly tokens = new Map<string, Player>();
 
-  constructor(clock: Clock = realClock) {
+  constructor(clock: Clock = realClock, writeLog: (jsonl: string) => void = () => {}) {
     this.clock = clock;
+    this.writeLog = writeLog;
   }
 
   connect(send: Connection['send']): Connection {
-    return { send, member: null, closed: false };
+    return { send, member: null, closed: false, recentMessages: [] };
   }
 
   receive(connection: Connection, raw: unknown): void {
+    this.dispatch(connection, () => raw);
+  }
+
+  receiveJson(connection: Connection, text: string | null): void {
+    this.dispatch(connection, () => parseJson(text));
+  }
+
+  private dispatch(connection: Connection, decode: () => unknown): void {
     if (connection.closed) return;
-    const request = parse(raw);
+    const now = this.clock.now();
+    const { recentMessages } = connection;
+    while (recentMessages[0] !== undefined && recentMessages[0] <= now - 1000) recentMessages.shift();
+    if (recentMessages.length >= 10) return this.fail(connection, 'rate_limited');
+    recentMessages.push(now);
+    const request = parse(decode());
     if (!request) return this.fail(connection, 'invalid_message');
     switch (request.type) {
       case 'create':
@@ -77,6 +100,8 @@ export class Rooms {
         return this.play(connection, request);
       case 'resume':
         return this.resume(connection, request.token);
+      case 'rematch':
+        return this.rematch(connection, request.room);
     }
   }
 
@@ -93,6 +118,7 @@ export class Rooms {
       return;
     }
     member.connection = null;
+    room.votes.delete(member);
     const deadline = this.clock.now() + reconnectWindowMs;
     this.reserveUntil(member, deadline);
   }
@@ -124,8 +150,9 @@ export class Rooms {
     do {
       code = Array.from({ length: 6 }, () => alphabet.charAt(randomInt(alphabet.length))).join('');
     } while (this.rooms.has(code));
-    const room: Room = { code, seats: {}, spectators: new Set(), state: createGame() };
+    const room: Room = { code, seats: {}, spectators: new Set(), votes: new Set(), game: 1, state: createGame() };
     this.rooms.set(code, room);
+    this.record(room);
     return room;
   }
 
@@ -185,6 +212,7 @@ export class Rooms {
     const winner = opposite(player.role);
     if (room.state.status === 'playing' && room.seats[winner]) {
       room.state = { ...room.state, status: 'forfeit', winner, turn: null, win_cells: [] };
+      this.record(room);
       this.broadcast(room);
     } else if (room.state.status === 'playing') {
       delete room.seats[player.role];
@@ -208,7 +236,39 @@ export class Rooms {
     const result = move(room.state, member.role, request.col);
     if (!result.ok) return this.fail(connection, result.code);
     room.state = result.state;
+    this.record(room, { color: member.role, col: request.col });
     this.broadcast(room);
+  }
+
+  private rematch(connection: Connection, code: string): void {
+    const { member } = connection;
+    if (!member || member.role === 'spectator' || member.room.code !== code) return this.fail(connection, 'invalid_message');
+    const { room } = member;
+    this.settleExpired(room);
+    const red = room.seats.R;
+    const yellow = room.seats.A;
+    if (!red?.connection || !yellow?.connection || room.state.status === 'playing') {
+      return this.fail(connection, 'invalid_message');
+    }
+    room.votes.add(member);
+    if (room.votes.size !== 2) return;
+    room.votes.clear();
+    room.seats.R = yellow;
+    room.seats.A = red;
+    yellow.role = 'R';
+    red.role = 'A';
+    room.state = createGame();
+    room.game++;
+    this.record(room);
+    this.attach(yellow.connection, yellow);
+    this.attach(red.connection, red);
+    this.broadcast(room);
+  }
+
+  private record(room: Room, move: PlayedMove | null = null): void {
+    const { state, game, code } = room;
+    const sha256 = hashState(state);
+    this.writeLog(JSON.stringify({ room: code, game, move, state, sha256 }));
   }
 
   private fail(connection: Connection, code: ErrorCode): void {

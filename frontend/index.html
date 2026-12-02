@@ -13,11 +13,10 @@
     nav { padding:24px; background:var(--surface); box-shadow:var(--shadow); }
     main { padding:clamp(24px,5vw,64px); }
     .card { max-width:680px; margin:auto; padding:clamp(16px,4vw,32px); border-radius:16px; background:var(--surface); box-shadow:var(--shadow); animation:enter .35s ease-out; }
-    .menu { display:grid; gap:10px; margin-top:24px; }
-    .menu a { color:var(--text); text-decoration:none; padding:10px 12px; border-radius:10px; }
-    .menu a:hover { transform:translateX(2px); background:var(--bg); }
+    .menu { color:var(--text); font-weight:750; text-decoration:none; padding:10px 12px; border-radius:10px; }
+    .menu:hover { background:var(--bg); }
     .bi { width:1em; height:1em; vertical-align:-.125em; fill:currentColor; }
-    .theme-toggle { margin-top:24px; padding:8px 12px; border:1px solid var(--muted); border-radius:8px; color:var(--text); background:var(--surface); cursor:pointer; }
+    .theme-toggle { margin:16px 0 0 12px; padding:8px 12px; border:1px solid var(--muted); border-radius:8px; color:var(--text); background:var(--surface); cursor:pointer; }
     h1 { margin-top:0; font-size:clamp(2rem,6vw,3.3rem); letter-spacing:-.05em; line-height:1; }
     button, input { font:inherit; }
     button { min-height:44px; cursor:pointer; }
@@ -27,14 +26,16 @@
     label { display:grid; gap:6px; font-weight:650; }
     input { width:100%; padding:10px 12px; border:1px solid var(--muted); border-radius:8px; background:var(--surface); color:var(--text); }
     .actions, .room-meta, .players { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+    .game-actions { margin-top:16px; }
     .action { border:1px solid var(--muted); border-radius:8px; padding:8px 14px; background:var(--surface); color:var(--text); font-weight:680; }
     .primary { background:#2853a9; border-color:#2853a9; color:#fff; }
     .action:disabled { opacity:.55; }
     .room-meta { justify-content:space-between; color:var(--muted); }
     .room-meta code { color:var(--text); letter-spacing:.12em; font-weight:750; }
     .players { padding:0; list-style:none; }
-    .players li { display:flex; align-items:center; padding:5px 10px; border:1px solid var(--muted); border-radius:999px; overflow-wrap:anywhere; }
-    .marker { display:inline-block; flex:none; width:14px; height:14px; margin-inline-end:7px; border-radius:50%; }
+    .players li { display:flex; align-items:center; gap:7px; padding:5px 10px; border:1px solid var(--muted); border-radius:999px; overflow-wrap:anywhere; }
+    .player-color { color:var(--muted); font-size:.875em; }
+    .marker { display:inline-block; flex:none; width:14px; height:14px; border-radius:50%; }
     .red { background:#ed5b68; }
     .yellow { background:#ffcd49; }
     .board { display:grid; grid-template-columns:repeat(7,1fr); gap:clamp(3px,1vw,9px); padding:clamp(6px,1.8vw,16px); border-radius:18px; background:#263d65; box-shadow:inset 0 -5px 0 #142644; }
@@ -48,7 +49,11 @@
     .feedback { min-height:1.5em; color:var(--muted); margin-bottom:0; }
     [hidden] { display:none!important; }
     @keyframes enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
-    @media (max-width:720px) { .shell { grid-template-columns:1fr; } nav { box-shadow:none; } }
+    @media (max-width:720px) {
+      .shell { grid-template-columns:1fr; grid-template-rows:auto 1fr; }
+      nav { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 16px; box-shadow:none; }
+      .theme-toggle { margin:0; }
+    }
     @media (prefers-color-scheme:dark) { :root:not([data-theme]) { --bg:#10141d; --surface:#1a2130; --text:#f4f6fb; --muted:#a9b2c4; --brand:#82a6ff; --shadow:0 12px 30px rgba(0,0,0,.35); } }
     @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } }
   </style>
@@ -56,10 +61,7 @@
 <body>
   <div class="shell">
     <nav aria-label="Navegación principal">
-      <strong>Cuatro en Línea</strong>
-      <div class="menu">
-        <a href="#inicio"><svg class="bi bi-grid" aria-hidden="true" viewBox="0 0 16 16"><path d="M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1zm8 0h6v6H9z"/></svg> Sala de juego</a>
-      </div>
+      <a class="menu" href="#inicio"><svg class="bi bi-grid" aria-hidden="true" viewBox="0 0 16 16"><path d="M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1zm8 0h6v6H9z"/></svg> Sala de juego</a>
       <button class="theme-toggle" type="button" aria-pressed="false">Cambiar tema</button>
     </nav>
     <main id="inicio">
@@ -78,6 +80,10 @@
           <ul class="players" id="players" aria-label="Jugadores"></ul>
           <p class="status" id="status" role="status"></p>
           <div class="board" id="board" aria-label="Tablero de siete columnas y seis filas"></div>
+          <div class="actions game-actions">
+            <button class="action primary" type="button" id="rematch" hidden>Aceptar revancha</button>
+            <button class="action" type="button" id="leave">Salir de la sala</button>
+          </div>
         </section>
         <p class="feedback" id="feedback" role="status">Conectando…</p>
       </section>

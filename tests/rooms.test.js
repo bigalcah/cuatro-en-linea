@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Rooms } from '../src/rooms.ts';
+import { hashState } from '../src/game.ts';
 
 function fakeClock() {
   let now = 0;
@@ -73,6 +74,45 @@ function pair(rooms) {
   yellow.send({ type: 'join', room, nick: 'Luis' });
   return { red, yellow, room };
 }
+
+test('AC-009 E1-TC-13 restarts only after both players vote and swaps colors', () => {
+  const rooms = new Rooms(fakeClock());
+  const { red, yellow, room } = pair(rooms);
+  const vote = { type: 'rematch', room };
+  red.send(vote);
+  assert.equal(red.last('error').code, 'invalid_message');
+  for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
+    (index % 2 ? yellow : red).send({ type: 'move', room, col });
+  }
+  assert.equal(red.last('state').status, 'win');
+  red.send(vote);
+  red.send(vote);
+  assert.equal(red.last('state').seq, 7);
+  yellow.send(vote);
+  const initial = red.last('state');
+  assert.equal(initial.seq, 0);
+  assert.equal(initial.turn, 'R');
+  assert.equal(hashState(initial), 'c0ed0d6305ed39d5a73ade87dec83ac095a7f3ef3e7c6b91f457c6db12c039bc');
+  assert.equal(red.last('session').role, 'A');
+  assert.equal(yellow.last('session').role, 'R');
+  assert.deepEqual(initial.players, [{ color: 'R', nick: 'Luis' }, { color: 'A', nick: 'Ana' }]);
+  yellow.send({ type: 'move', room, col: 2 });
+  assert.equal(red.last('state').board[5], '..R....');
+});
+
+test('AC-012 E1-TC-12-A applies nickname bounds to creation and joining', () => {
+  const rooms = new Rooms(fakeClock());
+  const { room } = pair(rooms);
+  for (const nick of ['', 'a', '😀'.repeat(16), 'a'.repeat(17), '<img src=x onerror=alert(1)>']) {
+    const allowed = [1, 16].includes([...nick].length);
+    for (const request of [{ type: 'create', nick }, { type: 'join', room, nick }]) {
+      const client = connect(rooms);
+      client.send(request);
+      if (allowed) assert.ok(client.last('session'));
+      else assert.equal(client.last('error').code, 'nick_invalid');
+    }
+  }
+});
 
 test('AC-001 E1-TC-13 issues 1000 distinct active room codes', () => {
   const rooms = new Rooms(fakeClock());

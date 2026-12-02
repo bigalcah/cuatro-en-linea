@@ -1,17 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { createApp } from '../src/server.ts';
-
-export async function startApp(t, options) {
-  const app = createApp(options);
-  await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
-  t.after(() => {
-    app.closeAllConnections();
-    return new Promise(resolve => app.close(resolve));
-  });
-  return `http://127.0.0.1:${app.address().port}`;
-}
+import { startApp } from './support/http.js';
 
 async function connect(origin) {
   const abort = new AbortController();
@@ -67,11 +57,14 @@ test('AC-007 E1-TC-14 synchronizes three localhost clients across 200 moves', { 
       await Promise.all(clients.map(client => client.next(message => message.type === 'state' && message.spectators === 1)));
       for (const [index, col] of columns.entries()) {
         const start = performance.now();
-        const [, ...states] = await Promise.all([
+        const [states] = await Promise.all([
+          Promise.all(clients.map(client => client.next(message => message.type === 'state' && message.seq === index + 1)))
+            .then(states => {
+              samples.push(performance.now() - start);
+              return states;
+            }),
           clients[index % 2].send({ type: 'move', room, col }),
-          ...clients.map(client => client.next(message => message.type === 'state' && message.seq === index + 1)),
         ]);
-        samples.push(performance.now() - start);
         assert.equal(new Set(states.map(hash)).size, 1);
       }
     } finally {
@@ -82,4 +75,25 @@ test('AC-007 E1-TC-14 synchronizes three localhost clients across 200 moves', { 
   const p95 = samples[Math.ceil(samples.length * 0.95) - 1];
   t.diagnostic(`moves=${samples.length} p95_ms=${p95.toFixed(3)}`);
   assert.ok(p95 <= 250);
+});
+
+test('AC-014 E1-TC-15 limits 50 localhost messages and retains the connection', { timeout: 10000 }, async t => {
+  const origin = await startApp(t);
+  const client = await connect(origin);
+  const codes = [];
+  try {
+    const receive = (async () => {
+      for (let i = 0; i < 50; i++) codes.push((await client.next(message => message.type === 'error')).code);
+    })();
+    const start = performance.now();
+    await Promise.all([receive, ...Array.from({ length: 50 }, () => client.send({ type: 'unknown' }))]);
+    assert.ok(performance.now() - start < 1000, 'the burst reached the server inside a second');
+    assert.deepEqual(codes.slice(0, 10), Array(10).fill('invalid_message'));
+    assert.deepEqual(codes.slice(10), Array(40).fill('rate_limited'));
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await client.send({ type: 'create', nick: 'Ana' });
+    assert.equal((await client.next(message => message.type === 'session' || message.type === 'error')).type, 'session');
+  } finally {
+    client.close();
+  }
 });

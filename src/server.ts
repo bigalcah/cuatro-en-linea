@@ -10,7 +10,7 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
 ] as const);
 
-async function readMessage(request: IncomingMessage): Promise<unknown> {
+async function readMessage(request: IncomingMessage): Promise<string | null> {
   let bytes = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of request) {
@@ -18,12 +18,7 @@ async function readMessage(request: IncomingMessage): Promise<unknown> {
     if (bytes <= 4096) chunks.push(chunk);
   }
   if (bytes > 4096) return null;
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 const loopback = /^(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -65,7 +60,7 @@ export function createApp(rooms = new Rooms()) {
       }
       const message = await readMessage(request);
       if (!response.destroyed) {
-        rooms.receive(connection, message);
+        rooms.receiveJson(connection, message);
         response.writeHead(204).end();
       }
       return;
@@ -94,5 +89,6 @@ export function createApp(rooms = new Rooms()) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env['PORT'] ?? '3000');
-  createApp().listen(port, '127.0.0.1', () => console.error(`Cuatro en Línea: http://localhost:${port}`));
+  const rooms = new Rooms(undefined, line => process.stdout.write(line + '\n'));
+  createApp(rooms).listen(port, '127.0.0.1', () => console.error(`Cuatro en Línea: http://localhost:${port}`));
 }
