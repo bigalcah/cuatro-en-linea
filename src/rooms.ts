@@ -13,8 +13,10 @@ type Event =
   | (State & {
     readonly type: 'state';
     readonly room: string;
+    readonly game: number;
     readonly players: readonly PlayerView[];
     readonly spectators: number;
+    readonly rematch: { readonly requester: Color | null } | null;
   });
 
 type Connection = {
@@ -38,7 +40,7 @@ type Room = {
   readonly code: string;
   readonly seats: Partial<Record<Color, Player>>;
   readonly spectators: Set<Connection>;
-  readonly votes: Set<Player>;
+  rematchRequester: Player | null;
   game: number;
   state: State;
 };
@@ -59,6 +61,10 @@ const realClock: Clock = {
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789';
 const reconnectWindowMs = 60_000;
 const colors = ['R', 'A'] as const;
+
+function availablePlayer(player: Player | undefined): player is Player {
+  return Boolean(player && (player.connection || player.reservation));
+}
 
 export class Rooms {
   readonly clock: Clock;
@@ -101,7 +107,9 @@ export class Rooms {
       case 'resume':
         return this.resume(connection, request.token);
       case 'rematch':
-        return this.rematch(connection, request.room);
+        return this.rematch(connection, request);
+      case 'leave':
+        return this.leave(connection, request.room);
     }
   }
 
@@ -149,7 +157,7 @@ export class Rooms {
     do {
       code = Array.from({ length: 6 }, () => alphabet.charAt(randomInt(alphabet.length))).join('');
     } while (this.rooms.has(code));
-    const room: Room = { code, seats: {}, spectators: new Set(), votes: new Set(), game: 1, state: createGame() };
+    const room: Room = { code, seats: {}, spectators: new Set(), rematchRequester: null, game: 1, state: createGame() };
     this.rooms.set(code, room);
     this.record(room);
     return room;
@@ -204,20 +212,38 @@ export class Rooms {
 
   private expire(player: Player): void {
     if (!player.reservation) return;
-    player.reservation.cancel();
+    this.removePlayer(player);
+  }
+
+  private leave(connection: Connection, code: string): void {
+    const { member } = connection;
+    if (!member || member.room.code !== code) return this.fail(connection, 'invalid_message');
+    this.settleExpired(member.room);
+    connection.member = null;
+    if (member.role === 'spectator') {
+      member.room.spectators.delete(connection);
+      this.broadcast(member.room);
+      this.collect(member.room);
+    } else {
+      member.connection = null;
+      this.removePlayer(member);
+    }
+  }
+
+  private removePlayer(player: Player): void {
+    player.reservation?.cancel();
     player.reservation = null;
     this.tokens.delete(player.token);
     const { room } = player;
-    room.votes.delete(player);
+    room.rematchRequester = null;
     const winner = opposite(player.role);
     if (room.state.status === 'playing' && room.seats[winner]) {
       room.state = { ...room.state, status: 'forfeit', winner, turn: null, win_cells: [] };
       this.record(room);
-      this.broadcast(room);
     } else if (room.state.status === 'playing') {
       delete room.seats[player.role];
-      this.broadcast(room);
     }
+    this.broadcast(room);
     this.collect(room);
   }
 
@@ -240,20 +266,33 @@ export class Rooms {
     this.broadcast(room);
   }
 
-  private rematch(connection: Connection, code: string): void {
+  private rematch(connection: Connection, request: Extract<Request, { type: 'rematch' }>): void {
     const { member } = connection;
-    if (!member || member.role === 'spectator' || member.room.code !== code) return this.fail(connection, 'invalid_message');
+    if (!member || member.role === 'spectator' || member.room.code !== request.room) {
+      return this.fail(connection, 'invalid_message');
+    }
     const { room } = member;
     this.settleExpired(room);
     const red = room.seats.R;
     const yellow = room.seats.A;
-    if (!red || !yellow || room.state.status === 'playing' ||
-      !(red.connection || red.reservation) || !(yellow.connection || yellow.reservation)) {
+    const { status, winner } = room.state;
+    if (!availablePlayer(red) || !availablePlayer(yellow) || room.game !== request.game ||
+      (status !== 'win' && status !== 'draw')) {
       return this.fail(connection, 'invalid_message');
     }
-    room.votes.add(member);
-    if (room.votes.size !== 2) return;
-    room.votes.clear();
+    const requester = room.rematchRequester;
+    if (request.action === 'request') {
+      if (status === 'win' && member.role === winner) return this.fail(connection, 'invalid_message');
+      if (requester === member) return;
+      if (!requester) {
+        room.rematchRequester = member;
+        this.broadcast(room);
+        return;
+      }
+    } else if (!requester || requester === member) {
+      return this.fail(connection, 'invalid_message');
+    }
+    room.rematchRequester = null;
     room.seats.R = yellow;
     room.seats.A = red;
     yellow.role = 'R';
@@ -282,7 +321,10 @@ export class Rooms {
       const player = room.seats[color];
       if (player) players.push({ color, nick: player.nick });
     }
-    return { type: 'state', room: room.code, ...room.state, players, spectators: room.spectators.size };
+    const rematch = (room.state.status === 'win' || room.state.status === 'draw') &&
+      availablePlayer(room.seats.R) && availablePlayer(room.seats.A)
+      ? { requester: room.rematchRequester?.role ?? null } : null;
+    return { type: 'state', room: room.code, game: room.game, ...room.state, players, spectators: room.spectators.size, rematch };
   }
 
   private broadcast(room: Room): void {

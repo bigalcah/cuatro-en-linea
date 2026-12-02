@@ -8,15 +8,29 @@ let connection = null;
 let role = null;
 let state = null;
 let resuming = false;
+let needsSnapshot = true;
+let pendingMove = null;
+let pendingRematch = null;
+let activeDrop = null;
+const drops = [];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const rematch = $('rematch');
+const rematchStatus = $('rematch-status');
 
 const columns = Array.from({ length: 7 }, (_, col) => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'column';
   button.disabled = true;
-  button.addEventListener('click', () => {
-    if (state) void send({ type: 'move', room: state.room, col });
+  button.addEventListener('click', async () => {
+    if (!state || button.disabled) return;
+    const before = state;
+    pendingMove = before;
+    render();
+    if (!await send({ type: 'move', room: before.room, col }) && pendingMove === before) {
+      pendingMove = null;
+      render();
+    }
   });
   const cells = Array.from({ length: 6 }, () => {
     const cell = document.createElement('span');
@@ -30,6 +44,77 @@ const columns = Array.from({ length: 7 }, (_, col) => {
 
 export function renderNick(element, nick) {
   element.textContent = nick;
+}
+
+function cancelDrops() {
+  const animation = activeDrop;
+  activeDrop = null;
+  animation?.cancel();
+  for (const cell of drops.splice(0)) cell.removeAttribute('data-drop-queued');
+}
+
+function startDrop() {
+  const cell = drops.shift();
+  if (!cell) return;
+  cell.removeAttribute('data-drop-queued');
+  const offset = board.getBoundingClientRect().top - cell.getBoundingClientRect().top;
+  const animation = cell.animate([
+    { transform: `translateY(${offset}px)` },
+    { transform: 'translateY(0)' },
+  ], { duration: 300, easing: 'cubic-bezier(.55, .05, .9, .75)' });
+  activeDrop = animation;
+  animation.onfinish = () => {
+    if (activeDrop !== animation) return;
+    activeDrop = null;
+    startDrop();
+    render();
+  };
+  animation.oncancel = () => {
+    if (activeDrop !== animation) return;
+    cancelDrops();
+    render();
+  };
+}
+
+function receiveState(next) {
+  const sameGame = !needsSnapshot && state?.room === next.room && state.game === next.game;
+  if (!needsSnapshot && state?.room === next.room && next.game < state.game) return;
+  if (sameGame && next.seq < state.seq) return;
+  if (!sameGame || next.seq > state.seq + 1) cancelDrops();
+  if (sameGame && next.seq === state.seq + 1 && !reducedMotion.matches) {
+    const row = state.board.findIndex((line, index) => line !== next.board[index]);
+    if (row !== -1) {
+      const col = [...state.board[row]].findIndex((piece, index) => piece !== next.board[row][index]);
+      const cell = columns[col].cells[row];
+      cell.setAttribute('data-drop-queued', '');
+      drops.push(cell);
+    }
+  }
+  if (!sameGame || next.seq > state.seq || next.status !== 'playing') pendingMove = null;
+  state = next;
+  needsSnapshot = false;
+  pendingRematch = null;
+  if (!activeDrop) startDrop();
+  render();
+}
+
+function renderRematch() {
+  const offer = state.rematch;
+  const player = role === 'R' || role === 'A';
+  let action = '';
+  let status = '';
+  if (offer && player) {
+    if (offer.requester === role) status = 'Revancha solicitada. Esperando respuesta…';
+    else if (offer.requester) action = 'accept';
+    else if (state.status === 'draw' || role !== state.winner) action = 'request';
+    else status = 'Esperando solicitud de revancha';
+  }
+  rematch.hidden = !action;
+  rematch.disabled = !connection || needsSnapshot || Boolean(pendingRematch);
+  rematch.dataset.action = action;
+  rematch.textContent = action === 'accept' ? 'Aceptar revancha' : 'Pedir revancha';
+  rematchStatus.hidden = !status;
+  rematchStatus.textContent = status;
 }
 
 function render() {
@@ -58,11 +143,11 @@ function render() {
   if (state.status === 'forfeit') status = `Victoria de ${colors[state.winner]} por abandono`;
   if (state.status === 'playing' && players.length < 2) status = 'Esperando al segundo jugador';
   $('status').textContent = status;
-  rematch.hidden = role === 'spectator' || state.status === 'playing' || state.status === 'forfeit';
-  rematch.disabled = !connection;
+  renderRematch();
   board.dataset.seq = state.seq;
+  const enabled = connection && !needsSnapshot && !pendingMove && !activeDrop &&
+    players.length === 2 && state.turn === role && state.status === 'playing';
   for (const [col, { button, cells }] of columns.entries()) {
-    const enabled = connection && players.length === 2 && state.turn === role && state.status === 'playing';
     button.disabled = !enabled || state.board[0][col] !== '.';
     const pieces = state.board.map(row => colors[row[col]]);
     button.setAttribute('aria-label', `Columna ${col + 1}: ${pieces.join(', ')}`);
@@ -74,15 +159,32 @@ function render() {
   }
 }
 
-rematch.addEventListener('click', () => {
-  if (state && connection) {
-    void send({ type: 'rematch', room: state.room });
-    $('feedback').textContent = 'Revancha solicitada.';
+rematch.addEventListener('click', async () => {
+  if (!state || rematch.hidden || rematch.disabled) return;
+  const request = { type: 'rematch', room: state.room, game: state.game, action: rematch.dataset.action };
+  pendingRematch = request;
+  renderRematch();
+  if (!await send(request) && pendingRematch === request) {
+    pendingRematch = null;
+    renderRematch();
   }
 });
-$('leave').addEventListener('click', () => {
+$('leave').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  if (connection && state && !needsSnapshot && !await send({ type: 'leave', room: state.room })) {
+    button.disabled = false;
+    return;
+  }
   sessionStorage.removeItem(sessionKey);
   location.reload();
+});
+
+reducedMotion.addEventListener('change', () => {
+  if (reducedMotion.matches) {
+    cancelDrops();
+    render();
+  }
 });
 
 async function send(message) {
@@ -94,9 +196,11 @@ async function send(message) {
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) $('feedback').textContent = 'No se pudo enviar la acción.';
+    return response.ok;
   } catch (error) {
     if (!(error instanceof TypeError || error instanceof DOMException)) throw error;
     $('feedback').textContent = 'La conexión no está disponible.';
+    return false;
   }
 }
 
@@ -127,11 +231,13 @@ events.addEventListener('message', event => {
     $('game').hidden = false;
   }
   if (message.type === 'state') {
-    state = message;
     $('feedback').textContent = '';
-    render();
+    receiveState(message);
   }
   if (message.type === 'error') {
+    pendingMove = null;
+    pendingRematch = null;
+    render();
     if (resuming) {
       resuming = false;
       sessionStorage.removeItem(sessionKey);
@@ -144,6 +250,10 @@ events.addEventListener('message', event => {
 });
 events.addEventListener('error', () => {
   connection = null;
+  needsSnapshot = true;
+  pendingMove = null;
+  pendingRematch = null;
+  cancelDrops();
   setLobby(false);
   render();
   $('feedback').textContent = 'Reconectando…';

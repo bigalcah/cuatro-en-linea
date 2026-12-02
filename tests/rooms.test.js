@@ -75,21 +75,38 @@ function pair(rooms) {
   return { red, yellow, room };
 }
 
-test('AC-009 E1-TC-13 restarts only after both players vote and swaps colors', () => {
+test('AC-009 AC-020 AC-021 E1-TC-13 restarts only after the loser requests and winner accepts', () => {
   const rooms = new Rooms(fakeClock());
   const { red, yellow, room } = pair(rooms);
-  const vote = { type: 'rematch', room };
-  red.send(vote);
+  const request = { type: 'rematch', room, game: 1, action: 'request' };
+  const accept = { ...request, action: 'accept' };
+  red.send(request);
   assert.equal(red.last('error').code, 'invalid_message');
   for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
     (index % 2 ? yellow : red).send({ type: 'move', room, col });
   }
   assert.equal(red.last('state').status, 'win');
-  red.send(vote);
-  red.send(vote);
+  const spectator = connect(rooms);
+  spectator.send({ type: 'join', room, nick: 'Público' });
+  spectator.send(request);
+  assert.equal(spectator.last('error').code, 'invalid_message');
+  red.send(request);
+  red.send(accept);
+  assert.equal(red.last('state').rematch.requester, null);
+  yellow.send(request);
+  yellow.send(request);
+  yellow.send(accept);
+  assert.equal(yellow.last('error').code, 'invalid_message');
+  spectator.send(accept);
+  assert.equal(spectator.last('error').code, 'invalid_message');
+  assert.equal(red.last('state').rematch.requester, 'A');
   assert.equal(red.last('state').seq, 7);
-  yellow.send(vote);
+  red.send(accept);
   const initial = red.last('state');
+  red.send(accept);
+  assert.deepEqual(red.last('state'), initial);
+  assert.equal(initial.game, 2);
+  assert.equal(initial.rematch, null);
   assert.equal(initial.seq, 0);
   assert.equal(initial.turn, 'R');
   assert.equal(hashState(initial), 'c0ed0d6305ed39d5a73ade87dec83ac095a7f3ef3e7c6b91f457c6db12c039bc');
@@ -100,29 +117,31 @@ test('AC-009 E1-TC-13 restarts only after both players vote and swaps colors', (
   assert.equal(red.last('state').board[5], '..R....');
 });
 
-for (const voteBeforeDisconnect of [false, true]) {
-  test(`AC-009 E1-TC-13 honors a rematch vote ${voteBeforeDisconnect ? 'before' : 'during'} a reserved disconnection`, () => {
+for (const requestBeforeDisconnect of [false, true]) {
+  test(`AC-009 AC-023 E1-TC-13 honors a rematch request ${requestBeforeDisconnect ? 'before' : 'during'} a reserved disconnection`, () => {
     const clock = fakeClock();
     const rooms = new Rooms(clock);
     const { red, yellow, room } = pair(rooms);
-    const vote = { type: 'rematch', room };
+    const request = { type: 'rematch', room, game: 1, action: 'request' };
+    const accept = { ...request, action: 'accept' };
     for (const [index, col] of [3, 4, 3, 4, 3, 4, 3].entries()) {
       (index % 2 ? yellow : red).send({ type: 'move', room, col });
     }
-    const { token } = yellow.last('session');
-    if (voteBeforeDisconnect) yellow.send(vote);
-    yellow.close();
-    red.send(vote);
-    assert.equal(red.last('error'), undefined);
-    assert.equal(red.last('state').seq, voteBeforeDisconnect ? 0 : 7);
+    const { token } = red.last('session');
+    if (requestBeforeDisconnect) yellow.send(request);
+    red.close();
+    if (!requestBeforeDisconnect) yellow.send(request);
+    assert.equal(yellow.last('state').rematch.requester, 'A');
+    assert.equal(yellow.last('state').seq, 7);
 
     clock.advance(30_000);
     const returning = connect(rooms);
     returning.send({ type: 'resume', token });
-    if (!voteBeforeDisconnect) returning.send(vote);
+    assert.equal(returning.last('state').rematch.requester, 'A');
+    returning.send(accept);
     assert.equal(returning.last('state').seq, 0);
-    assert.equal(returning.last('session').role, 'R');
-    assert.equal(red.last('session').role, 'A');
+    assert.equal(returning.last('session').role, 'A');
+    assert.equal(yellow.last('session').role, 'R');
   });
 }
 

@@ -44,6 +44,7 @@
     .column:not(:disabled):hover { background:#506180; }
     .cell { display:block; width:100%; aspect-ratio:1; border-radius:50%; box-shadow:inset 0 3px 5px #0005; }
     .cell.empty { background:#132541; }
+    .cell[data-drop-queued] { visibility:hidden; }
     .cell.winning { outline:3px solid #fff; outline-offset:-4px; }
     .status { font-weight:750; }
     .feedback { min-height:1.5em; color:var(--muted); margin-bottom:0; }
@@ -81,7 +82,8 @@
           <p class="status" id="status" role="status"></p>
           <div class="board" id="board" aria-label="Tablero de siete columnas y seis filas"></div>
           <div class="actions game-actions">
-            <button class="action primary" type="button" id="rematch" hidden>Aceptar revancha</button>
+            <button class="action primary" type="button" id="rematch" hidden>Pedir revancha</button>
+            <span id="rematch-status" role="status" hidden></span>
             <button class="action" type="button" id="leave">Salir de la sala</button>
           </div>
         </section>

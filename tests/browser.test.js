@@ -26,13 +26,16 @@ async function admit(page, mode, nick, room = '') {
     document.querySelector('#code').value = ${JSON.stringify(room)};
     ${button}.click();
   `);
-  await wait(page, 'document.querySelector("#game")?.hidden === false');
+  await wait(page, 'document.querySelector("#game")?.hidden === false && document.querySelector("#room").textContent.length === 6');
 }
 
 test('AC-010 AC-012 AC-015 E1-TC-03 E1-TC-12-B/C plays and captures a local browser game', { timeout: 30000 }, async t => {
   const origin = await startApp(t);
   const newPage = await startChrome(t);
   const [red, yellow, viewer] = await Promise.all([newPage(origin), newPage(origin), newPage(origin)]);
+  await Promise.all([red, yellow, viewer].map(page => page.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  })));
   const nick = '<b>Ana</b>';
   await admit(red, 'create', nick);
   const room = await red.evaluate(text('#room'));
@@ -69,7 +72,10 @@ test('AC-010 AC-012 AC-015 E1-TC-03 E1-TC-12-B/C plays and captures a local brow
   for (const width of [390, 1440]) {
     await viewer.send('Emulation.setDeviceMetricsOverride', { width, height: width === 390 ? 844 : 960, deviceScaleFactor: 1, mobile: false });
     for (const theme of ['light', 'dark']) {
-      await viewer.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      await viewer.send('Emulation.setEmulatedMedia', { features: [
+        { name: 'prefers-color-scheme', value: theme },
+        { name: 'prefers-reduced-motion', value: 'reduce' },
+      ] });
       const [contentWidth, layoutWidth] = await viewer.evaluate('[document.documentElement.scrollWidth, document.documentElement.clientWidth]');
       assert.equal(contentWidth, layoutWidth, `horizontal overflow at ${width}px in ${theme} mode`);
       const { data } = await viewer.send('Page.captureScreenshot', { captureBeyondViewport: true, format: 'png' });
@@ -95,8 +101,14 @@ test('AC-010 AC-012 AC-015 E1-TC-03 E1-TC-12-B/C plays and captures a local brow
   assert.deepEqual(viewer.dialogs, []);
   assert.equal(viewer.requests.length, baseline);
 
-  await red.evaluate('document.querySelector("#rematch").click()');
+  await wait(yellow, 'document.querySelector("#rematch").textContent === "Pedir revancha"');
+  assert.equal(await red.evaluate(text('#rematch-status')), 'Esperando solicitud de revancha');
+  assert.equal(await red.evaluate('document.querySelector("#rematch").hidden'), true);
+  assert.equal(await viewer.evaluate('document.querySelector("#rematch").hidden'), true);
   await yellow.evaluate('document.querySelector("#rematch").click()');
+  await wait(red, 'document.querySelector("#rematch").textContent === "Aceptar revancha"');
+  assert.equal(await yellow.evaluate(text('#rematch-status')), 'Revancha solicitada. Esperando respuesta…');
+  await red.evaluate('document.querySelector("#rematch").click()');
   await wait(viewer, 'document.querySelector("#board").dataset.seq === "0"');
   assert.equal(await viewer.evaluate(text('#players .nick')), 'Luis');
   const requests = new Set([red, yellow, viewer].flatMap(page => page.requests));
@@ -104,4 +116,68 @@ test('AC-010 AC-012 AC-015 E1-TC-03 E1-TC-12-B/C plays and captures a local brow
   const origins = new Set([...requests].map(url => new URL(url).origin));
   assert.deepEqual([...origins], [origin]);
   t.diagnostic(`origins=${[...origins]} requests=${requests.size}`);
+});
+
+test('AC-016 drops only the new confirmed piece in two players and a spectator', { timeout: 30000 }, async t => {
+  const origin = await startApp(t);
+  const browsers = await Promise.all(Array.from({ length: 3 }, () => startChrome(t)));
+  const pages = await Promise.all(browsers.map(newPage => newPage(origin)));
+  const [red, yellow, viewer] = pages;
+  await Promise.all(pages.map(page => page.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  })));
+  await admit(red, 'create', 'Ana');
+  const room = await red.evaluate(text('#room'));
+  await admit(yellow, 'join', 'Luis', room);
+  await admit(viewer, 'join', 'Público', room);
+  const boardReady = 'document.querySelectorAll(".column")[3].disabled === false';
+  await wait(red, boardReady);
+  await red.evaluate('document.querySelectorAll(".column")[3].click()');
+  await wait(yellow, boardReady);
+  await Promise.all(pages.map(page => wait(page, `document.querySelector('#board').dataset.seq === '1' &&
+    !document.getAnimations().some(animation => animation.effect.target?.matches('.cell'))`)));
+
+  const redCell = 'document.querySelectorAll(".column")[3].children[5]';
+  const yellowCell = 'document.querySelectorAll(".column")[3].children[4]';
+  const baseline = await Promise.all(pages.map(page => page.evaluate(`${redCell}.getBoundingClientRect().top`)));
+  await Promise.all(pages.map(page => page.evaluate(`{
+    window.observedDrop = null;
+    const observe = () => {
+      const target = ${yellowCell};
+      const active = document.getAnimations().filter(animation => animation.effect.target?.matches('.cell'));
+      const drop = active.find(animation => animation.effect.target === target);
+      if (!drop) return requestAnimationFrame(observe);
+      drop.pause();
+      drop.currentTime = drop.effect.getTiming().duration;
+      const destination = target.getBoundingClientRect().top;
+      drop.currentTime = 0;
+      window.observedDrop = {
+        count: active.length,
+        start: target.getBoundingClientRect().top,
+        board: document.querySelector('#board').getBoundingClientRect().top,
+        previous: ${redCell}.getBoundingClientRect().top,
+        destination,
+      };
+      drop.finish();
+    };
+    requestAnimationFrame(observe);
+  }`)));
+  await yellow.evaluate('document.querySelectorAll(".column")[3].click()');
+  for (const [index, page] of pages.entries()) {
+    await wait(page, 'window.observedDrop !== null');
+    const result = await page.evaluate(`({ ...window.observedDrop,
+      end: ${yellowCell}.getBoundingClientRect().top,
+      previousEnd: ${redCell}.getBoundingClientRect().top,
+      color: ${yellowCell}.classList.contains('yellow'),
+      seq: document.querySelector('#board').dataset.seq,
+    })`);
+    assert.equal(result.count, 1);
+    assert.ok(Math.abs(result.start - result.board) < 1);
+    assert.ok(result.end > result.start);
+    assert.equal(result.end, result.destination);
+    assert.equal(result.previous, baseline[index]);
+    assert.equal(result.previousEnd, baseline[index]);
+    assert.equal(result.color, true);
+    assert.equal(result.seq, '2');
+  }
 });

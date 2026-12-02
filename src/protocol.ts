@@ -2,7 +2,8 @@ export type Request =
   | { readonly type: 'create'; readonly nick: string }
   | { readonly type: 'join'; readonly room: string; readonly nick: string }
   | { readonly type: 'move'; readonly room: string; readonly col: number }
-  | { readonly type: 'rematch'; readonly room: string }
+  | { readonly type: 'rematch'; readonly room: string; readonly game: number; readonly action: 'request' | 'accept' }
+  | { readonly type: 'leave'; readonly room: string }
   | { readonly type: 'resume'; readonly token: string };
 
 export const reasons = {
@@ -32,7 +33,12 @@ export function parse(value: unknown): Request | null {
     case 'resume':
       return 'token' in value && typeof value.token === 'string' ? { type: 'resume', token: value.token } : null;
     case 'rematch':
-      return 'room' in value && typeof value.room === 'string' ? { type: 'rematch', room: value.room } : null;
+      return 'room' in value && typeof value.room === 'string' && 'game' in value &&
+        typeof value.game === 'number' && Number.isSafeInteger(value.game) && value.game >= 1 &&
+        'action' in value && (value.action === 'request' || value.action === 'accept')
+        ? { type: 'rematch', room: value.room, game: value.game, action: value.action } : null;
+    case 'leave':
+      return 'room' in value && typeof value.room === 'string' ? { type: 'leave', room: value.room } : null;
     default:
       return null;
   }
