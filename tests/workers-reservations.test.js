@@ -66,7 +66,7 @@ test('AC-033 restores at 30 seconds and applies tied expired reservations before
 test('AC-034 ignores forged roles and preserves the per-socket limit through the room lifecycle', { timeout: 30000 }, async t => {
   const { red, yellow, viewer, attach } = await fixture(t);
   await pause(1050);
-  const stranger = await attach({ type: 'resume', token: '00000000-0000-4000-8000-000000000000' });
+  const stranger = await attach({ type: 'resume', token: crypto.randomUUID() });
   await failure(stranger, 'invalid_message');
   viewer.send({ type: 'move', game: 1, col: 3, actionId: 'forged-role', role: 'R', color: 'R' });
   await failure(viewer, 'spectator_cannot_move');
