@@ -32,7 +32,7 @@ export async function startWorkers(t, entrypoint) {
   async function start() {
     const binary = join(cwd, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
     const local = existsSync(binary);
-    const args = ['dev', ...(entrypoint ? [entrypoint] : []), '--ip', '127.0.0.1', '--port', String(port),
+    const args = ['dev', ...(entrypoint ? [entrypoint] : []), '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0',
       '--var', `GAME_ORIGINS:${origin}`, '--persist-to', statePath];
     const child = spawn(local ? process.execPath : 'npm', local ? [binary, ...args] : [
       'exec', '--offline', '--yes', '--package=wrangler@4.170.0', '--', 'wrangler', ...args,
@@ -74,13 +74,34 @@ export async function open(origin, room) {
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(url, { headers: { origin } });
   const events = [];
-  socket.addEventListener('message', event => events.push(JSON.parse(event.data)));
+  const waiters = new Set();
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    events.push(message);
+    for (const notify of waiters) notify(message);
+  });
   await until(() => socket.readyState !== WebSocket.CONNECTING);
   assert.equal(socket.readyState, WebSocket.OPEN);
   return {
     events,
     send: message => socket.send(JSON.stringify({ room, ...message })),
-    next: predicate => until(() => events.find(predicate)),
+    next(predicate) {
+      const observed = events.find(predicate);
+      if (observed) return Promise.resolve(observed);
+      return new Promise((resolve, reject) => {
+        const finish = message => {
+          if (!predicate(message)) return;
+          waiters.delete(finish);
+          clearTimeout(timeout);
+          resolve(message);
+        };
+        const timeout = setTimeout(() => {
+          waiters.delete(finish);
+          reject(new Error(`Timed out waiting for a matching WebSocket message. Received: ${events.map(event => event.type).join(', ')}`));
+        }, 7000);
+        waiters.add(finish);
+      });
+    },
     async close() {
       socket.close();
       await until(() => socket.readyState === WebSocket.CLOSED);
@@ -88,8 +109,8 @@ export async function open(origin, room) {
   };
 }
 
-export async function until(poll) {
-  const end = Date.now() + 7000;
+export async function until(poll, timeout = 7000) {
+  const end = Date.now() + timeout;
   while (Date.now() < end) {
     const value = await poll();
     if (value) return value;

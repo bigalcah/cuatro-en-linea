@@ -10,6 +10,12 @@ const send = (socket, message) => {
 const fail = (socket, code) => send(socket, { type: 'error', code, message: reasons[code] });
 
 export class DurableRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    const connections = ctx.getWebSockets().length;
+    if (connections > 0) console.log(JSON.stringify({ event: 'room_wake', connections, revision: env.GAME_REVISION ?? 'local' }));
+  }
+
   async fetch(request) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const { pathname } = new URL(request.url);

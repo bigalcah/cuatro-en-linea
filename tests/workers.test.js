@@ -9,7 +9,7 @@ const session = client => client.next(event => event.type === 'session');
 const action = (type, number, rest = {}) => ({ type, game: 1, actionId: `${type}-${number}`, ...rest });
 const testedOrigin = async t => process.env.WORKERS_TEST_ORIGIN ?? (await startWorkers(t)).origin;
 
-test('AC-026 AC-027 AC-029 local Workers serves assets, distinct API routes and same-origin WebSocket admission', { timeout: 30000 }, async t => {
+test('AC-026 AC-027 AC-029 Workers serves assets, distinct API routes and same-origin WebSocket admission', { timeout: 30000 }, async t => {
   const origin = await testedOrigin(t);
   for (const path of ['/', '/app.js', '/runtime.js', '/cloud-transport.js']) {
     const response = await fetch(origin + path);
@@ -89,7 +89,7 @@ test('AC-028 plays and accepts a rematch using the Workers profile in Chrome', {
   assert.ok(pages.every(page => page.sockets.length >= 1 && page.sockets.every(url => url === socket.href)));
 });
 
-test('AC-028 keeps the interface available while game health and actions are disabled', { timeout: 30000 }, async t => {
+test('AC-028 AC-035 keeps the interface available during an outage and offers manual reconnection', { timeout: 30000 }, async t => {
   const origin = await testedOrigin(t);
   const newPage = await startChrome(t);
   const page = await newPage(origin);
@@ -98,6 +98,10 @@ test('AC-028 keeps the interface available while game health and actions are dis
   await until(() => page.evaluate(`document.querySelector('#feedback')?.textContent.includes('servicio de partidas')`));
   assert.equal(await page.evaluate(`document.querySelector('h1').textContent`), 'Cuatro en Línea');
   assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('#lobby button')).every(button => button.disabled)`), true);
+  await until(() => page.evaluate(`document.querySelector('#retry').hidden === false`), 15000);
+  await page.send('Network.setBlockedURLs', { urls: [] });
+  await page.evaluate(`document.querySelector('#retry').click()`);
+  await until(() => page.evaluate(`document.querySelector('button[value=create]').disabled === false`));
 });
 
 test('AC-030 issues 1000 unique active codes concurrently and enforces room capacity', { timeout: 240000 }, async t => {
@@ -138,7 +142,7 @@ test('AC-030 issues 1000 unique active codes concurrently and enforces room capa
   await state(clients[0], update => update.spectators === 8);
 });
 
-test('AC-031 AC-032 reconstructs a SQLite room and deduplicates actions after reconnecting', { timeout: 60000 }, async t => {
+test('AC-031 AC-032 AC-034 reconstructs a SQLite room, retains authorization and deduplicates actions', { timeout: 60000 }, async t => {
   const runtime = await startWorkers(t);
   const { origin } = runtime;
   const { room, token } = await create(origin);
@@ -171,6 +175,12 @@ test('AC-031 AC-032 reconstructs a SQLite room and deduplicates actions after re
   }
   fresh[0].send(action('move', 6, { col: 3 }));
   await until(() => fresh[0].events.filter(event => event.type === 'state' && event.seq === 7).length === 3);
+  const spectator = await open(origin, room);
+  clients.push(spectator);
+  spectator.send({ type: 'join', nick: 'Espectador' });
+  assert.equal((await session(spectator)).role, 'spectator');
+  spectator.send(action('rematch', 1, { action: 'accept', role: 'R' }));
+  assert.equal((await spectator.next(event => event.type === 'error')).code, 'invalid_message');
   const accept = action('rematch', 1, { action: 'accept' });
   fresh[0].send(accept);
   const restarted = await state(fresh[1], update => update.game === 2);
