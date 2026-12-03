@@ -11,7 +11,7 @@
     "dev:workers": "wrangler dev --ip 127.0.0.1 --port 8787 --var GAME_ORIGINS:http://127.0.0.1:8787,http://localhost:8787",
     "build:workers": "wrangler deploy --dry-run --outdir .wrangler/build",
     "deploy:workers": "node scripts/deploy-workers.js",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-concurrency=2 tests/*.test.js",
     "test:published": "node scripts/test-published.js"
   },
   "devDependencies": {

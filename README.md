@@ -18,7 +18,7 @@ Abre `http://127.0.0.1:3000`. Crea una sala y comparte el código con el segundo
 npm test
 ```
 
-Las pruebas de interfaz ejecutan Google Chrome en modo headless. Si el ejecutable tiene otro nombre o ubicación, establece `CHROME_BIN`. Las capturas se escriben en `artifacts/`.
+Las pruebas de interfaz ejecutan Google Chrome en modo headless. Si el ejecutable tiene otro nombre o ubicación, establece `CHROME_BIN`. Las capturas se escriben en `artifacts/`. La suite ejecuta como máximo dos archivos de pruebas a la vez para limitar los procesos simultáneos de Chrome y Workers; conserva todos los casos y sus límites de espera.
 
 ## Perfil Cloudflare en local
 
@@ -40,6 +40,6 @@ La prueba publicada mide desde el envío de cada jugada hasta que los dos jugado
 
 **Cuotas de Workers Free consultadas el 2 de diciembre de 2026.** Workers admite 100.000 solicitudes al día y 10 ms de CPU por solicitud HTTP. Las peticiones que Static Assets resuelve directamente no ejecutan el Worker. La duración HTTP depende de que el cliente siga conectado. [Límites de Workers](https://developers.cloudflare.com/workers/platform/limits/) · [Precios de Workers](https://developers.cloudflare.com/workers/platform/pricing/)
 
-**Cuotas de Durable Objects SQLite.** El plan gratuito incluye 100.000 solicitudes y 13.000 GB-s de duración activa diarios, 50 millones de filas leídas y 100.000 escritas al día, y 5 GB de almacenamiento por cuenta. El límite predeterminado de CPU es de 30 s por invocación. [Precios de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) · [Límites de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/)
+**Cuotas de Durable Objects SQLite.** El plan gratuito incluye 100.000 solicitudes y 13.000 GB-s de duración activa diarios, 5 millones de filas leídas y 100.000 escritas al día, y 5 GB de almacenamiento por cuenta. El límite predeterminado de CPU es de 30 s por invocación. La cuota de lectura se volvió a comprobar el 3 de diciembre de 2026. [Precios de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) · [Límites de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/)
 
 La entrega académica aceptada se conserva en el historial como `67d1157234f3dd2e6be6035e0deffc4f03d4e32d`. En un checkout de la evolución, `git rev-parse HEAD` devuelve el commit que se está ejecutando.
