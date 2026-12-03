@@ -1,0 +1,19 @@
+{
+  "name": "cuatro-en-linea",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
+  "assets": {
+    "directory": "./frontend",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "DurableRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DurableRoom"] }]
+}

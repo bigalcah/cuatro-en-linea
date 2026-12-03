@@ -10,3 +10,6 @@ coverage.json
 dist/
 build/
 artifacts/
+.wrangler/
+.dev.vars
+.dev.vars.*
